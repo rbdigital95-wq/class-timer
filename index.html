@@ -1,0 +1,687 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1b1f21">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Class Timer">
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html { padding-top: env(safe-area-inset-top, 0px); }
+  img { max-width: 100%; }
+</style>
+</head>
+<body>
+<title>Group Class Timer</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&display=swap">
+<style>
+/* Layout: the timer is the home screen (current phase on top, next phase below, counters + start at the bottom); the gear opens the intervals list. */
+:root {
+  --ground: #1b1f21;
+  --bar: #25292b;
+  --row: #2c3133;
+  --line: #3a4043;
+  --ink: #f2f5f4;
+  --muted: #8d9699;
+  --prep: #f6c945;    --prep-ink: #231a00;
+  --work: #4fd47e;    --work-ink: #04230f;
+  --rest: #ff6a4d;    --rest-ink: #2a0a03;
+  --cyclerest: #8f8cff; --cyclerest-ink: #0f0d33;
+  --done: #3a4043;    --done-ink: #f2f5f4;
+  --final: #ff2e88;   --final-ink: #ffffff;
+  --rounds: #5ec8f2;
+  --cycles: #f6c945;
+  --display: "Barlow Condensed", "Arial Narrow", "Helvetica Neue", sans-serif;
+  color-scheme: dark;
+}
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body {
+  background: var(--ground); color: var(--ink); margin: 0;
+  font-family: var(--display); font-size: 18px; line-height: 1.3;
+  -webkit-tap-highlight-color: transparent; overflow: hidden;
+}
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; background: none; border: 0; padding: 0; }
+:focus-visible { outline: 3px solid var(--prep); outline-offset: 2px; }
+.num { font-variant-numeric: tabular-nums; }
+.up { text-transform: uppercase; letter-spacing: .02em; }
+
+/* ---------- Timer (home) ---------- */
+.timer { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto auto; }
+.tabs {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 8px; background: var(--bar);
+  padding-top: 8px; padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  padding-left: max(14px, env(safe-area-inset-left, 0px));
+  padding-right: max(14px, env(safe-area-inset-right, 0px));
+}
+.tabs button {
+  display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px; border-radius: 16px;
+  color: var(--muted); font-weight: 700; font-size: 1.05rem; text-transform: uppercase; letter-spacing: .03em;
+}
+.tabs button svg { width: 30px; height: 30px; }
+.tabs button[aria-pressed="true"] { background: var(--ground); color: var(--ink); }
+.tabs button.arm { color: var(--prep); }
+.counter.off { visibility: hidden; }
+.topbar {
+  display: grid; grid-template-columns: 56px 1fr 56px; align-items: center; gap: 8px;
+  padding-block: 10px 12px;
+  padding-left: max(14px, env(safe-area-inset-left, 0px));
+  padding-right: max(14px, env(safe-area-inset-right, 0px));
+}
+.topbar .title { text-align: center; color: var(--prep); min-width: 0; }
+.topbar .title b { display: block; font-weight: 700; font-size: clamp(1.3rem, 5vw, 1.9rem); line-height: 1.05; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topbar .title span { display: block; font-weight: 700; font-size: clamp(1.6rem, 6.5vw, 2.4rem); line-height: 1.05; }
+.icon { width: 48px; height: 48px; display: grid; place-items: center; color: var(--prep); border-radius: 50%; }
+.icon svg { width: 34px; height: 34px; }
+.icon.ring { border: 3px solid var(--prep); background: var(--ground); }
+
+.panel { position: relative; display: grid; place-items: center; align-content: center; text-align: center; background: var(--c); color: var(--ci); transition: background-color .2s ease; }
+.panel[data-phase="prep"] { --c: var(--prep); --ci: var(--prep-ink); }
+.panel[data-phase="work"] { --c: var(--work); --ci: var(--work-ink); }
+.panel[data-phase="rest"] { --c: var(--rest); --ci: var(--rest-ink); }
+.panel[data-phase="cyclerest"] { --c: var(--cyclerest); --ci: var(--cyclerest-ink); }
+.panel[data-phase="done"] { --c: var(--done); --ci: var(--done-ink); }
+.panel[data-phase="final"] { --c: var(--final); --ci: var(--final-ink); }
+.main[data-phase="final"] .label { font-size: min(14vw, 9vh); white-space: nowrap; animation: beat 1s ease-in-out infinite; }
+.main.flash { animation: flash .4s steps(1) 6; }
+@keyframes beat { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.07); } }
+@keyframes flash { 50% { background: var(--ci); color: var(--c); } }
+#rounds-left.final b { color: var(--final); }
+#rounds-left.final span { color: var(--final); }
+.main { gap: 0; padding: 8px max(8px, env(safe-area-inset-right, 0px)) 18px max(8px, env(safe-area-inset-left, 0px)); overflow: hidden; }
+.main .label { font-weight: 800; font-size: min(17vw, 9vh); line-height: .95; text-transform: uppercase; }
+.main .clock { font-weight: 800; font-size: min(37vw, 25vh); line-height: .9; letter-spacing: -.01em; }
+.main .sub { font-weight: 600; font-size: clamp(1rem, 3.6vw, 1.4rem); text-transform: uppercase; opacity: .75; min-height: 1.3em; }
+.main .tag { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); border: 2px solid currentColor; border-radius: 6px; padding: 0 10px; font-weight: 800; letter-spacing: .15em; font-size: 1rem; }
+.progress { position: absolute; left: 0; right: 0; bottom: 0; height: 8px; background: color-mix(in srgb, var(--ci) 15%, transparent); }
+.progress i { display: block; height: 100%; width: 0; background: var(--ci); }
+.next { padding-block: 10px 12px; }
+.next .label { font-weight: 700; font-size: min(9vw, 4.5vh); line-height: 1; text-transform: uppercase; }
+.next .clock { font-weight: 800; font-size: min(22vw, 11vh); line-height: .95; }
+
+.bottom {
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px;
+  padding-top: 16px; padding-bottom: 12px;
+  padding-left: max(14px, env(safe-area-inset-left, 0px));
+  padding-right: max(14px, env(safe-area-inset-right, 0px));
+}
+.counter { text-align: center; }
+.counter b { display: block; font-weight: 800; font-size: min(20vw, 10vh); line-height: .95; }
+.counter span { display: block; font-weight: 700; font-size: clamp(1.1rem, 5.2vw, 2rem); text-transform: uppercase; line-height: 1; }
+#rounds-left b { color: var(--rounds); }
+#cycles-left b { color: var(--cycles); }
+.play-wrap { display: grid; justify-items: center; gap: 6px; }
+.play {
+  width: min(28vw, 14vh); height: min(28vw, 14vh); border-radius: 50%; background: var(--prep); color: var(--prep-ink);
+  display: grid; place-items: center; box-shadow: inset 0 0 0 4px var(--prep), inset 0 0 0 6px var(--prep-ink);
+}
+.play svg { width: 42%; height: 42%; }
+.play-wrap .caption { color: var(--prep); font-weight: 700; font-size: clamp(1.2rem, 5vw, 1.8rem); text-transform: uppercase; line-height: 1; }
+.steps { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr auto 1.4fr; align-items: center; gap: 10px; margin-top: 6px; }
+.steps button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  color: var(--ink); font-weight: 700; font-size: 1.3rem; text-transform: uppercase; letter-spacing: .05em;
+  border: 2px solid var(--line); border-radius: 14px; padding: 10px 12px; min-height: 52px;
+}
+.steps button svg { width: 22px; height: 22px; flex: none; }
+#b-fs { border: 0; color: var(--muted); font-size: 1rem; font-weight: 600; padding: 10px 4px; }
+#b-skip { background: var(--ink); color: var(--ground); border-color: var(--ink); font-size: 1.6rem; font-weight: 800; }
+.steps button:disabled { opacity: .35; cursor: default; }
+
+/* ---------- Settings ---------- */
+.settings { position: fixed; inset: 0; z-index: 10; background: var(--ground); display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.s-head {
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px;
+  padding-top: calc(14px + env(safe-area-inset-top, 0px)); padding-bottom: 14px; border-bottom: 1px solid var(--line);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.s-head button { font-weight: 700; font-size: 1.5rem; text-transform: uppercase; }
+#s-cancel { color: var(--muted); justify-self: start; }
+#s-save { color: var(--work); justify-self: end; }
+.s-head .total { text-align: center; font-weight: 700; font-size: 1.2rem; color: var(--muted); text-transform: uppercase; }
+.s-head .total b { display: block; color: var(--ink); font-size: 1.5rem; }
+.s-body { overflow-y: auto; -webkit-overflow-scrolling: touch; padding-bottom: calc(40px + env(safe-area-inset-bottom, 0px)); }
+.s-inner { max-width: 640px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.section-h { margin: 0 -16px; padding: 12px 16px; background: var(--bar); color: var(--muted); text-align: center; font-weight: 700; font-size: 1.6rem; text-transform: uppercase; }
+.name-row { padding-block: 16px; display: grid; gap: 6px; }
+.name-row label { color: var(--muted); font-weight: 600; text-transform: uppercase; font-size: 1rem; }
+.name-row input { background: var(--row); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-weight: 700; font-size: 1.5rem; text-transform: uppercase; min-width: 0; }
+.row { border-bottom: 1px solid var(--line); }
+.row-btn { width: 100%; display: grid; grid-template-columns: 26px minmax(0, 1fr) auto 18px; align-items: center; gap: 4px 12px; padding-block: 14px; text-align: left; }
+.dot { width: 22px; height: 22px; border-radius: 50%; }
+.row-btn .t { font-weight: 700; font-size: 1.55rem; text-transform: uppercase; line-height: 1.05; }
+.row-btn .d { grid-column: 2; color: var(--muted); font-weight: 600; font-size: 1.05rem; text-transform: uppercase; }
+.row-btn .v { grid-row: 1 / span 2; grid-column: 3; font-weight: 700; font-size: 2.6rem; }
+.row-btn .chev { grid-row: 1 / span 2; grid-column: 4; color: var(--muted); transition: transform .15s; }
+.row.open .chev { transform: rotate(90deg); }
+.row.off { opacity: .45; }
+.editor { padding: 0 0 16px 38px; display: grid; gap: 10px; }
+.stepper { display: grid; grid-template-columns: 56px minmax(0, 1fr) 56px; gap: 8px; align-items: center; max-width: 360px; }
+.stepper button { height: 52px; border-radius: 12px; background: var(--row); border: 1px solid var(--line); font-size: 1.8rem; font-weight: 700; }
+.stepper input { width: 100%; min-width: 0; text-align: center; background: transparent; border: 0; font-weight: 800; font-size: 2.2rem; padding: 0; }
+.quick { display: flex; flex-wrap: wrap; gap: 6px; }
+.quick button { border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-weight: 600; font-size: 1.05rem; }
+.editor small { color: var(--muted); font-size: .95rem; }
+
+.list { display: grid; gap: 0; }
+.w-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; border-bottom: 1px solid var(--line); }
+.w-row > button:first-child { text-align: left; padding-block: 14px; display: grid; gap: 2px; min-width: 0; }
+.w-row .n { font-weight: 700; font-size: 1.45rem; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.w-row .m { color: var(--muted); font-weight: 600; font-size: 1rem; }
+.w-row.active .n { color: var(--work); }
+.w-row .del { color: var(--muted); font-weight: 600; text-transform: uppercase; padding: 10px 4px 10px 12px; font-size: 1rem; }
+.w-row .del.confirm { color: var(--rest); }
+.save-new { margin-block: 14px; width: 100%; border: 1px dashed var(--line); border-radius: 12px; padding: 12px; font-weight: 700; font-size: 1.2rem; text-transform: uppercase; color: var(--muted); }
+.msg { color: var(--muted); font-size: 1rem; min-height: 1.2em; margin: 0 0 8px; }
+
+.sound { padding-block: 16px; display: grid; gap: 14px; font-size: 1.15rem; }
+.sound label { display: flex; align-items: center; gap: 12px; font-weight: 600; text-transform: uppercase; }
+.sound input[type="range"] { flex: 1; max-width: 260px; accent-color: var(--prep); }
+.sound input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--prep); }
+.sound .test { justify-self: start; border: 1px solid var(--line); border-radius: 10px; padding: 8px 16px; font-weight: 700; text-transform: uppercase; }
+.note { color: var(--muted); font-family: "Helvetica Neue", Arial, sans-serif; font-size: .9rem; line-height: 1.45; margin: 0; max-width: 60ch; }
+.note b { color: var(--ink); }
+
+@media (orientation: landscape) and (max-height: 520px) {
+  .timer { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto auto; }
+  .topbar { grid-column: 1 / -1; padding-block: 4px; }
+  .main { grid-row: 2 / span 3; }
+  .tabs { grid-column: 2; grid-row: 4; padding-top: 4px; }
+  .tabs button { flex-direction: row; justify-content: center; gap: 8px; padding: 4px; }
+  .tabs button svg { width: 22px; height: 22px; }
+  .main .clock { font-size: min(22vw, 40vh); }
+  .main .label { font-size: 12vh; }
+  .next { grid-column: 2; grid-row: 2; }
+  .next .clock { font-size: 15vh; }
+  .next .label { font-size: 7vh; }
+  .bottom { grid-column: 2; grid-row: 3; padding-top: 8px; }
+  .counter b { font-size: 13vh; }
+  .counter span { font-size: 5vh; }
+  .play { width: 22vh; height: 22vh; }
+  .topbar .title b, .topbar .title span { display: inline; font-size: 1.4rem; margin: 0 6px; }
+}
+@media (prefers-reduced-motion: reduce) { .panel, .row-btn .chev { transition: none; } .main.flash, .main[data-phase="final"] .label { animation: none; } }
+</style>
+
+<main class="timer" id="timer">
+  <div class="topbar">
+    <button class="icon" id="open-settings" type="button" aria-label="Edit intervals">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+    </button>
+    <div class="title"><b id="w-name">Workout</b><span class="num" id="w-total">0:00</span></div>
+    <button class="icon ring" id="restart" type="button" aria-label="Restart workout">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></svg>
+    </button>
+  </div>
+
+  <section class="panel main" id="main" data-phase="prep">
+    <div class="tag" id="paused-tag" hidden>Paused</div>
+    <div class="label" id="m-label">Prepare</div>
+    <div class="clock num" id="m-clock">00:00</div>
+    <div class="sub" id="m-sub"></div>
+    <div class="progress"><i id="m-bar"></i></div>
+  </section>
+
+  <section class="panel next" id="next" data-phase="work">
+    <div class="label" id="n-label">Work</div>
+    <div class="clock num" id="n-clock">00:00</div>
+  </section>
+
+  <div class="bottom">
+    <div class="counter" id="rounds-left"><b class="num" id="c-rounds">0</b><span>Rounds left</span></div>
+    <div class="play-wrap">
+      <button class="play" id="play" type="button" aria-label="Start">
+        <svg id="ico-play" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg>
+        <svg id="ico-pause" viewBox="0 0 24 24" fill="currentColor" hidden><rect x="5" y="4" width="5" height="16" rx="1"/><rect x="14" y="4" width="5" height="16" rx="1"/></svg>
+      </button>
+      <div class="caption" id="play-cap">Start</div>
+    </div>
+    <div class="counter" id="cycles-left"><b class="num" id="c-cycles">0</b><span>Cycles left</span></div>
+    <div class="steps">
+      <button type="button" id="b-back"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 4h2.5v16H5zM20 4.5v15L8.5 12z"/></svg>Back</button>
+      <button type="button" id="b-fs">Full screen</button>
+      <button type="button" id="b-skip">Skip<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 4.5v15L15.5 12zM16.5 4H19v16h-2.5z"/></svg></button>
+    </div>
+  </div>
+
+  <nav class="tabs" aria-label="Timer type">
+    <button type="button" data-mode="tabata" aria-pressed="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="13.5" r="8"/><path d="M12 13.5V9M10 2.5h4M12 2.5v3M19 5.5l-1.6 1.6"/></svg>
+      <span>Tabata</span>
+    </button>
+    <button type="button" data-mode="rounds" aria-pressed="false">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 8.7"/><path d="M20 4v4.7h-4.7"/><path d="M20 12a8 8 0 0 1-13.7 5.6L4 15.3"/><path d="M4 20v-4.7h4.7"/></svg>
+      <span>Rounds</span>
+    </button>
+  </nav>
+</main>
+
+<section class="settings" id="settings" hidden aria-label="Edit intervals">
+  <div class="s-head">
+    <button type="button" id="s-cancel">Cancel</button>
+    <div class="total"><span id="s-mode">Tabata</span><b class="num" id="s-total">0:00</b></div>
+    <button type="button" id="s-save">Save</button>
+  </div>
+  <div class="s-body">
+    <div class="s-inner">
+      <div class="name-row">
+        <label for="s-name">Workout name</label>
+        <input id="s-name" maxlength="30" autocomplete="off">
+      </div>
+      <h2 class="section-h">Intervals</h2>
+      <div id="rows"></div>
+
+      <h2 class="section-h" style="margin-top:24px" id="w-head">My workouts</h2>
+      <div class="list" id="workouts"></div>
+      <button type="button" class="save-new" id="save-copy">+ Save as a new workout</button>
+      <p class="msg" id="w-msg" aria-live="polite"></p>
+
+      <h2 class="section-h">Sound</h2>
+      <div class="sound">
+        <label for="vol">Beep volume <input type="range" id="vol" min="0" max="1" step="0.05"></label>
+        <label for="half"><input type="checkbox" id="half"> Halfway beep in work</label>
+        <button type="button" class="test" id="test">Test beeps</button>
+        <p class="note">Beeps mix in over Spotify or Apple Music, so the music keeps playing. <b>On iPhone, turn the silent switch off</b>, or iOS mutes the beeps. Set the music volume in Spotify and the beep volume here.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+(() => {
+  // Ask Safari to mix beeps with other apps' audio, so Spotify keeps playing without being paused or ducked.
+  function setAmbient() { try { if (navigator.audioSession) navigator.audioSession.type = "ambient"; } catch (e) {} }
+  setAmbient();
+
+  const $ = id => document.getElementById(id);
+  const FIELDS = [
+    { key: "prep",      t: "Prepare",            d: "Countdown before you start", kind: "time",  min: 0, color: "var(--prep)",      quick: [3, 5, 10, 15] },
+    { key: "work",      t: "Work",               d: "Do exercises for this long", kind: "time",  min: 1, color: "var(--work)",      quick: [20, 30, 40, 45, 50, 60] },
+    { key: "rest",      t: "Rest",               d: "Rest for this long",         kind: "time",  min: 0, color: "var(--rest)",      quick: [0, 10, 15, 20, 30] },
+    { key: "rounds",    t: "Rounds",             d: "One round is work + rest",   kind: "count", min: 1, color: "var(--rounds)",    quick: [4, 6, 8, 10, 12] },
+    { key: "cycles",    t: "Cycles",             d: c => `One cycle is ${c.rounds} round${c.rounds === 1 ? "" : "s"}`, kind: "count", min: 1, color: "var(--cycles)", quick: [1, 2, 3, 4], tabataOnly: true },
+    { key: "cycleRest", t: "Rest between cycles", d: "Recovery interval",        kind: "time",  min: 0, color: "var(--cyclerest)", quick: [0, 30, 60, 90, 120], tabataOnly: true },
+  ];
+  const LABEL = { prep: "Prepare", work: "Work", rest: "Rest", cyclerest: "Cycle rest", final: "Final round", done: "Done" };
+  // The last work interval of each cycle is shown and sounded as the "final round".
+  const phaseOf = s => (s.final ? "final" : s.type);
+  const MODE_NAME = { tabata: "Tabata", rounds: "Rounds" };
+  const STARTERS = [
+    { id: "aerocircuit", mode: "tabata", name: "Aerocircuit", prep: 3, work: 50, rest: 15, rounds: 10, cycles: 3, cycleRest: 61 },
+    { id: "tabata",      mode: "tabata", name: "Tabata",      prep: 10, work: 20, rest: 10, rounds: 8, cycles: 1, cycleRest: 60 },
+    { id: "hiit",        mode: "tabata", name: "HIIT 40/20",  prep: 10, work: 40, rest: 20, rounds: 10, cycles: 1, cycleRest: 60 },
+    { id: "emom",        mode: "tabata", name: "EMOM 12",     prep: 10, work: 60, rest: 0, rounds: 12, cycles: 1, cycleRest: 0 },
+    { id: "7station",    mode: "rounds", name: "7 Station",   prep: 3, work: 50, rest: 15, rounds: 7, cycles: 1, cycleRest: 0 },
+  ];
+
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } },
+  };
+  // Load saved workouts; carry over anything saved by the earlier version (cooldown dropped, filed under Tabata).
+  let workouts = store.get("gct3-workouts", null);
+  if (!workouts) {
+    const old = store.get("gct2-workouts", null) || [];
+    workouts = old.map(({ cool, ...w }) => ({ ...w, mode: "tabata" }));
+    STARTERS.forEach(s => { if (!workouts.some(w => w.id === s.id)) workouts.push({ ...s }); });
+    store.set("gct3-workouts", workouts);
+  }
+  let mode = store.get("gct3-mode", "tabata") === "rounds" ? "rounds" : "tabata";
+  function pick(m) {
+    const id = store.get("gct3-current-" + m, null);
+    return { ...(workouts.find(w => w.id === id && w.mode === m) || workouts.find(w => w.mode === m) || STARTERS.find(s => s.mode === m)) };
+  }
+  let cfg = pick(mode);
+
+  const mmss = s => { s = Math.max(0, Math.round(s)); return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0"); };
+  const short = s => { s = Math.max(0, Math.round(s)); return s < 60 ? ":" + String(s).padStart(2, "0") : mmss(s); };
+  const parse = (txt, kind) => {
+    txt = String(txt).trim();
+    if (kind === "time" && txt.includes(":")) { const [m, s] = txt.split(":"); return (parseInt(m, 10) || 0) * 60 + (parseInt(s, 10) || 0); }
+    return parseInt(txt, 10);
+  };
+
+  function buildSegments(c) {
+    if (c.mode === "rounds") c = { ...c, cycles: 1, cycleRest: 0 };
+    const s = [];
+    if (c.prep > 0) s.push({ type: "prep", dur: c.prep, rl: c.rounds, cl: c.cycles });
+    for (let cy = 1; cy <= c.cycles; cy++) {
+      for (let r = 1; r <= c.rounds; r++) {
+        s.push({ type: "work", dur: c.work, round: r, cycle: cy, rl: c.rounds - r + 1, cl: c.cycles - cy + 1, final: r === c.rounds });
+        if (r < c.rounds && c.rest > 0) s.push({ type: "rest", dur: c.rest, round: r, cycle: cy, rl: c.rounds - r, cl: c.cycles - cy + 1 });
+      }
+      if (cy < c.cycles && c.cycleRest > 0) s.push({ type: "cyclerest", dur: c.cycleRest, cycle: cy, rl: c.rounds, cl: c.cycles - cy });
+    }
+    return s;
+  }
+  const totalOf = c => buildSegments(c).reduce((a, s) => a + s.dur, 0);
+
+  // ---------- Audio: Web Audio tones only (no <audio> element), so the phone never treats the page as media that pauses Spotify ----------
+  let ctx = null, master = null, groups = [];
+  let volume = store.get("gct-vol", 0.8), halfway = store.get("gct-half", false);
+  function ensureAudio() {
+    setAmbient();
+    if (!ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      ctx = new AC();
+      const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 4000;
+      master = ctx.createGain(); master.gain.value = volume;
+      master.connect(lp); lp.connect(ctx.destination);
+    }
+    if (ctx.state !== "running") ctx.resume().catch(() => {});
+    return ctx;
+  }
+  function newGroup() { const g = ctx.createGain(); g.connect(master); groups.push(g); if (groups.length > 3) groups.shift(); return g; }
+  function cancelSounds() { groups.forEach(g => { try { g.disconnect(); } catch (e) {} }); groups = []; }
+  function tone(dest, at, freq, len, gain = 0.32) {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = "square"; o.frequency.setValueAtTime(freq, at);
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(gain, at + 0.01);
+    g.gain.setValueAtTime(gain, at + Math.max(0.02, len - 0.06));
+    g.gain.exponentialRampToValueAtTime(0.0001, at + len);
+    o.connect(g); g.connect(dest); o.start(at); o.stop(at + len + 0.03);
+  }
+  const SOUND = {
+    tick:      (d, t) => tone(d, t, 880, 0.14),
+    work:      (d, t) => tone(d, t, 1175, 0.7, 0.38),
+    final:     (d, t) => { tone(d, t, 1047, 0.16, 0.38); tone(d, t + 0.2, 1319, 0.16, 0.38); tone(d, t + 0.4, 1568, 0.16, 0.38); tone(d, t + 0.6, 2093, 0.7, 0.38); },
+    rest:      (d, t) => { tone(d, t, 784, 0.22); tone(d, t + 0.26, 523, 0.45); },
+    cyclerest: (d, t) => { tone(d, t, 784, 0.22); tone(d, t + 0.26, 523, 0.22); tone(d, t + 0.52, 392, 0.45); },
+    prep:      (d, t) => tone(d, t, 660, 0.2),
+    half:      (d, t) => { tone(d, t, 988, 0.09, 0.25); tone(d, t + 0.15, 988, 0.09, 0.25); },
+    finish:    (d, t) => [784, 988, 1175, 1568].forEach((f, i) => tone(d, t + i * 0.18, f, i === 3 ? 0.9 : 0.16, 0.36)),
+  };
+
+  // ---------- Engine: wall-clock timing, beeps pre-scheduled on the audio clock ----------
+  // state: "ready" (not started), "running", "paused", "done"
+  let segs = [], idx = 0, segEnd = 0, left = 0, state = "ready";
+
+  function reset() {
+    cancelSounds(); releaseLock();
+    segs = buildSegments(cfg); idx = 0; state = "ready"; left = segs[0].dur * 1000;
+    render();
+  }
+  function scheduleSegment() {
+    if (!ctx) return;
+    const g = newGroup(), now = performance.now(), base = ctx.currentTime;
+    const play = (fn, ms) => { if (ms > now - 30) fn(g, Math.max(base, base + (ms - now) / 1000)); };
+    const seg = segs[idx];
+    [3, 2, 1].forEach(k => { if (k < seg.dur) play(SOUND.tick, segEnd - k * 1000); });
+    if (halfway && seg.type === "work" && seg.dur >= 20) play(SOUND.half, segEnd - seg.dur * 500);
+    const next = segs[idx + 1];
+    play(next ? SOUND[phaseOf(next)] : SOUND.finish, segEnd);
+  }
+  function playNow(type) { if (ctx) SOUND[type](newGroup(), ctx.currentTime + 0.02); }
+
+  function playPause() {
+    ensureAudio();
+    if (state === "done") { reset(); }
+    if (state === "ready") {
+      state = "running"; segEnd = performance.now() + left;
+      playNow(phaseOf(segs[idx])); scheduleSegment(); lockScreen();
+    } else if (state === "running") {
+      left = Math.max(0, segEnd - performance.now()); state = "paused"; cancelSounds();
+    } else if (state === "paused") {
+      state = "running"; segEnd = performance.now() + left; scheduleSegment(); lockScreen();
+    }
+    render();
+  }
+  function jumpTo(i) {
+    cancelSounds();
+    idx = Math.max(0, Math.min(segs.length - 1, i));
+    left = segs[idx].dur * 1000;
+    if (state === "running") { segEnd = performance.now() + left; playNow(phaseOf(segs[idx])); scheduleSegment(); }
+    if (state === "done") state = "paused";
+    render();
+  }
+  function skip() {
+    if (state === "done") return;
+    if (idx >= segs.length - 1) { cancelSounds(); if (state === "running") playNow("finish"); finish(); }
+    else jumpTo(idx + 1);
+  }
+  function back() {
+    if (state === "done") { state = "paused"; jumpTo(segs.length - 1); return; }
+    const remaining = state === "running" ? segEnd - performance.now() : left;
+    const elapsed = segs[idx].dur * 1000 - remaining;
+    jumpTo(elapsed > 2000 || idx === 0 ? idx : idx - 1);
+  }
+  function finish() { state = "done"; left = 0; releaseLock(); render(); }
+
+  function tick() {
+    if (state === "running") {
+      const now = performance.now();
+      while (now >= segEnd) {
+        if (idx >= segs.length - 1) { finish(); return; }
+        idx++; segEnd += segs[idx].dur * 1000; scheduleSegment();
+      }
+      left = segEnd - now;
+    }
+    render();
+  }
+  (function frame() { tick(); requestAnimationFrame(frame); })();
+  setInterval(tick, 250);
+
+  const cache = {};
+  let lastPhase = null;
+  const set = (id, prop, val) => { const k = id + prop; if (cache[k] !== val) { cache[k] = val; if (prop === "text") $(id).textContent = val; else if (prop === "phase") $(id).dataset.phase = val; else $(id).style[prop] = val; } };
+  function render() {
+    if (!segs.length) return;
+    const seg = segs[idx];
+    const done = state === "done";
+    const after = segs.slice(idx + 1).reduce((a, s) => a + s.dur, 0);
+    const remaining = done ? 0 : left / 1000 + after;
+    set("w-name", "text", cfg.name || "Workout");
+    set("w-total", "text", mmss(state === "ready" && idx === 0 ? totalOf(cfg) : remaining));
+    const ph = done ? "done" : phaseOf(seg);
+    if (ph !== lastPhase) {
+      lastPhase = ph;
+      const m = $("main"); m.classList.remove("flash");
+      if (ph === "final") { void m.offsetWidth; m.classList.add("flash"); }
+    }
+    set("main", "phase", ph);
+    set("m-label", "text", LABEL[ph]);
+    $("rounds-left").classList.toggle("final", ph === "final");
+    set("m-clock", "text", mmss(done ? 0 : Math.ceil(left / 1000 - 0.001)));
+    let sub = "";
+    if (!done && (seg.type === "work" || seg.type === "rest")) sub = `Round ${seg.round}/${cfg.rounds}` + (cfg.cycles > 1 ? ` · Cycle ${seg.cycle}/${cfg.cycles}` : "");
+    if (done) sub = "Great work";
+    set("m-sub", "text", sub);
+    set("m-bar", "width", (done ? 100 : 100 * (1 - left / (seg.dur * 1000))).toFixed(2) + "%");
+    const next = done ? null : segs[idx + 1];
+    set("next", "phase", next ? phaseOf(next) : "done");
+    set("n-label", "text", next ? LABEL[phaseOf(next)] : done ? "Tap start to go again" : "Finish");
+    set("n-clock", "text", next ? mmss(next.dur) : "00:00");
+    const rl = done ? 0 : seg.rl, cl = done ? 0 : seg.cl;
+    set("c-rounds", "text", String(rl));
+    set("c-cycles", "text", String(cl));
+    $("cycles-left").classList.toggle("off", mode === "rounds");
+    const running = state === "running";
+    // SVG elements don't support the .hidden property, so toggle the attribute directly.
+    $("ico-play").toggleAttribute("hidden", running); $("ico-pause").toggleAttribute("hidden", !running);
+    set("play-cap", "text", running ? "Pause" : state === "paused" ? "Resume" : "Start");
+    $("play").setAttribute("aria-label", running ? "Pause" : state === "paused" ? "Resume" : "Start");
+    $("paused-tag").hidden = state !== "paused";
+    $("b-back").disabled = state === "ready" && idx === 0;
+    $("b-skip").disabled = done;
+  }
+
+  // ---------- Screen wake ----------
+  let wakeLock = null;
+  async function lockScreen() { try { if (!wakeLock && "wakeLock" in navigator && document.visibilityState === "visible") { wakeLock = await navigator.wakeLock.request("screen"); wakeLock.addEventListener("release", () => { wakeLock = null; }); } } catch (e) {} }
+  function releaseLock() { try { wakeLock && wakeLock.release(); } catch (e) {} wakeLock = null; }
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible") return;
+    if (state === "running") lockScreen();
+    if (ctx && ctx.state !== "running") ctx.resume().then(() => { if (state === "running") { cancelSounds(); scheduleSegment(); } }).catch(() => {});
+    tick();
+  });
+
+  // ---------- Timer controls ----------
+  $("play").addEventListener("click", playPause);
+  $("b-skip").addEventListener("click", skip);
+  $("b-back").addEventListener("click", back);
+  let restartArm;
+  $("restart").addEventListener("click", () => {
+    const b = $("restart");
+    if (state === "running" && !b.dataset.armed) {
+      b.dataset.armed = "1"; b.setAttribute("aria-label", "Tap again to restart"); b.style.background = "var(--prep)"; b.style.color = "var(--prep-ink)";
+      restartArm = setTimeout(disarm, 3000); return;
+    }
+    disarm(); reset();
+  });
+  function disarm() { clearTimeout(restartArm); const b = $("restart"); delete b.dataset.armed; b.setAttribute("aria-label", "Restart workout"); b.style.background = ""; b.style.color = ""; }
+  const fsBtn = $("b-fs");
+  if (!document.fullscreenEnabled) fsBtn.hidden = true;
+  fsBtn.addEventListener("click", () => {
+    try { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => { fsBtn.hidden = true; }); }
+    catch (e) { fsBtn.hidden = true; }
+  });
+  document.addEventListener("fullscreenchange", () => { fsBtn.textContent = document.fullscreenElement ? "Exit full screen" : "Full screen"; });
+  document.addEventListener("keydown", e => {
+    if (!$("settings").hidden || e.target.matches("input")) return;
+    if (e.key === " ") { e.preventDefault(); playPause(); }
+    else if (e.key === "ArrowRight") skip();
+    else if (e.key === "ArrowLeft") back();
+  });
+
+  // ---------- Settings ----------
+  let draft = null, openKey = null;
+  function openSettings() {
+    if (state === "running") playPause();
+    draft = { ...cfg }; openKey = null;
+    $("s-name").value = draft.name || "";
+    $("vol").value = volume; $("half").checked = halfway; $("w-msg").textContent = "";
+    $("s-mode").textContent = MODE_NAME[mode];
+    $("w-head").textContent = `My ${MODE_NAME[mode]} workouts`;
+    renderRows(); renderWorkouts();
+    $("settings").hidden = false; $("timer").setAttribute("aria-hidden", "true");
+  }
+  function closeSettings() { $("settings").hidden = true; $("timer").removeAttribute("aria-hidden"); }
+  function renderRows() {
+    const box = $("rows"); box.innerHTML = "";
+    FIELDS.filter(f => !(f.tabataOnly && draft.mode === "rounds")).forEach(f => {
+      const row = document.createElement("div");
+      row.className = "row" + (openKey === f.key ? " open" : "") + (f.key === "cycleRest" && draft.cycles < 2 ? " off" : "");
+      const desc = typeof f.d === "function" ? f.d(draft) : f.d;
+      const val = f.kind === "time" ? short(draft[f.key]) : draft[f.key];
+      row.innerHTML = `
+        <button type="button" class="row-btn" aria-expanded="${openKey === f.key}">
+          <i class="dot" style="background:${f.color}"></i>
+          <span class="t">${f.t}</span>
+          <span class="d">${desc}</span>
+          <span class="v num">${val}</span>
+          <span class="chev" aria-hidden="true">›</span>
+        </button>`;
+      row.querySelector(".row-btn").addEventListener("click", () => { openKey = openKey === f.key ? null : f.key; renderRows(); if (openKey) setTimeout(() => $("ed-" + f.key)?.focus({ preventScroll: true }), 0); });
+      if (openKey === f.key) {
+        const ed = document.createElement("div"); ed.className = "editor";
+        const step = () => (f.kind === "count" ? 1 : draft[f.key] >= 60 ? 15 : 5);
+        ed.innerHTML = `
+          <div class="stepper">
+            <button type="button" aria-label="Less">−</button>
+            <input id="ed-${f.key}" class="num" inputmode="${f.kind === "time" ? "text" : "numeric"}" autocomplete="off" value="${f.kind === "time" ? mmss(draft[f.key]) : draft[f.key]}" aria-label="${f.t}">
+            <button type="button" aria-label="More">+</button>
+          </div>
+          <div class="quick">${f.quick.map(q => `<button type="button" data-q="${q}">${f.kind === "time" ? short(q) : q}</button>`).join("")}</div>
+          <small>${f.kind === "time" ? "Type minutes:seconds, like 1:30, or just seconds." : "Type a number or use − and +."}</small>`;
+        const apply = v => { draft[f.key] = Math.max(f.min, Math.min(f.kind === "time" ? 5999 : 99, v)); renderRows(); renderTotal(); };
+        const [minus, plus] = ed.querySelectorAll(".stepper button");
+        minus.addEventListener("click", () => apply(draft[f.key] - step()));
+        plus.addEventListener("click", () => apply(draft[f.key] + step()));
+        const input = ed.querySelector("input");
+        input.addEventListener("change", () => { const v = parse(input.value, f.kind); if (Number.isFinite(v)) apply(v); else renderRows(); });
+        input.addEventListener("focus", () => input.select());
+        ed.querySelectorAll("[data-q]").forEach(b => b.addEventListener("click", () => apply(+b.dataset.q)));
+        row.appendChild(ed);
+      }
+      box.appendChild(row);
+    });
+    renderTotal();
+  }
+  function renderTotal() { $("s-total").textContent = mmss(totalOf(draft)); }
+  function renderWorkouts() {
+    const box = $("workouts"); box.innerHTML = "";
+    const mine = workouts.filter(w => w.mode === mode);
+    mine.forEach(w => {
+      const r = document.createElement("div");
+      r.className = "w-row" + (w.id === draft.id ? " active" : "");
+      const meta = `${short(w.work)} work · ${short(w.rest)} rest · ${w.rounds} rounds${w.mode === "tabata" && w.cycles > 1 ? ` × ${w.cycles} cycles` : ""} · ${mmss(totalOf(w))}`;
+      r.innerHTML = `<button type="button"><span class="n"></span><span class="m num">${meta}</span></button><button type="button" class="del">Delete</button>`;
+      r.querySelector(".n").textContent = w.name;
+      r.firstElementChild.addEventListener("click", () => { draft = { ...w }; $("s-name").value = w.name; openKey = null; renderRows(); renderWorkouts(); $("w-msg").textContent = `Loaded ${w.name}. Tap Save to use it.`; });
+      const del = r.querySelector(".del");
+      if (mine.length < 2) del.hidden = true;
+      del.addEventListener("click", () => {
+        if (!del.classList.contains("confirm")) { del.classList.add("confirm"); del.textContent = "Tap to delete"; setTimeout(() => { del.classList.remove("confirm"); del.textContent = "Delete"; }, 3000); return; }
+        workouts = workouts.filter(x => x.id !== w.id); persistWorkouts(); renderWorkouts();
+      });
+      box.appendChild(r);
+    });
+  }
+  function persistWorkouts() { return store.set("gct3-workouts", workouts); }
+  $("s-name").addEventListener("input", e => { draft.name = e.target.value; });
+  $("save-copy").addEventListener("click", () => {
+    const name = ($("s-name").value.trim() || "New workout");
+    const w = { ...draft, name, mode, id: "w" + Date.now() };
+    workouts.push(w); draft = { ...w };
+    const ok = persistWorkouts(); renderWorkouts();
+    $("w-msg").textContent = ok ? `Saved ${name} to My workouts.` : "Saved for now, but this browser is blocking storage, so it will be gone when you close the page.";
+  });
+  $("s-cancel").addEventListener("click", closeSettings);
+  $("s-save").addEventListener("click", () => {
+    draft.name = $("s-name").value.trim() || draft.name || "Workout";
+    draft.mode = mode;
+    const i = workouts.findIndex(w => w.id === draft.id);
+    if (i >= 0) workouts[i] = { ...draft }; else { draft.id = "w" + Date.now(); workouts.push({ ...draft }); }
+    persistWorkouts();
+    cfg = { ...draft }; store.set("gct3-current-" + mode, cfg.id);
+    closeSettings(); reset();
+  });
+  $("open-settings").addEventListener("click", openSettings);
+  $("vol").addEventListener("input", e => { volume = +e.target.value; if (master) master.gain.value = volume; store.set("gct-vol", volume); });
+  $("half").addEventListener("change", e => { halfway = e.target.checked; store.set("gct-half", halfway); });
+  $("test").addEventListener("click", () => {
+    if (!ensureAudio()) return;
+    const g = newGroup(), t = ctx.currentTime + 0.05;
+    SOUND.tick(g, t); SOUND.tick(g, t + 1); SOUND.tick(g, t + 2); SOUND.work(g, t + 3);
+  });
+
+  // ---------- Tabata / Rounds tabs ----------
+  let switchArm = null, switchTimer;
+  function renderTabs() {
+    document.querySelectorAll(".tabs button").forEach(b => {
+      b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
+      b.classList.remove("arm");
+      b.querySelector("span").textContent = MODE_NAME[b.dataset.mode];
+    });
+  }
+  document.querySelectorAll(".tabs button").forEach(b => b.addEventListener("click", () => {
+    const m = b.dataset.mode;
+    if (m === mode) return;
+    const midClass = state === "running" || state === "paused";
+    if (midClass && switchArm !== m) {
+      switchArm = m; b.classList.add("arm"); b.querySelector("span").textContent = "Tap to switch";
+      clearTimeout(switchTimer); switchTimer = setTimeout(() => { switchArm = null; renderTabs(); }, 3000);
+      return;
+    }
+    clearTimeout(switchTimer); switchArm = null;
+    mode = m; store.set("gct3-mode", m);
+    cfg = pick(m); renderTabs(); reset();
+  }));
+
+  renderTabs();
+  reset();
+})();
+</script>
+
+</body>
+</html>
